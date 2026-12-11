@@ -65,6 +65,7 @@
     </div>
 
     <footer class="muted">Dernière donnée {{ age(v.lastDataAgeMs) }} · séquence {{ v.sequence }}</footer>
+  <a class="detail" [routerLink]="['/patient', v.deviceId]">Voir le détail ›</a>
   </article>
   }
 </section>

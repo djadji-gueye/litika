@@ -9,5 +9,9 @@ export const routes: Routes = [
     path: 'alarmes',
     loadComponent: () => import('./pages/alarms/alarms.page').then((m) => m.AlarmsPage),
   },
+  {
+    path: 'patient/:deviceId',
+    loadComponent: () => import('./pages/patient/patient.page').then((m) => m.PatientPage),
+  },
   { path: '**', redirectTo: '' },
 ];

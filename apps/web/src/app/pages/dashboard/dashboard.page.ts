@@ -1,9 +1,11 @@
+import { RouterLink } from '@angular/router';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { alarmLabel, ageLabel, buildView, clock, formatValue, sortViews } from '../../core/monitor-state';
 import { MonitorsStore } from '../../core/monitors.store';
 
 @Component({
   selector: 'app-dashboard-page',
+  imports: [RouterLink],
   templateUrl: './dashboard.page.html',
   styleUrl: './dashboard.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
