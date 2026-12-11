@@ -40,3 +40,12 @@ CREATE TABLE IF NOT EXISTS alarm_acknowledgments (
 );
 
 ALTER TABLE alarms ADD COLUMN IF NOT EXISTS reconciled boolean NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS device_events (
+  id        bigserial   PRIMARY KEY,
+  device_id text        NOT NULL,
+  ts        timestamptz NOT NULL DEFAULT now(),
+  kind      text        NOT NULL,
+  detail    jsonb       NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS device_events_device_ts_idx ON device_events (device_id, ts DESC);

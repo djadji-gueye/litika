@@ -11,6 +11,7 @@ import { parseCommand } from './command.js';
 import { isApplied } from './command-applied.js';
 import { SimulatorService } from './simulator.service.js';
 import { LatestService } from './latest.service.js';
+import { PERIODS, bucketMs, isPeriod } from './series.js';
 
 class HistoryQuery {
     @IsOptional() @IsISO8601() from?: string;
@@ -85,6 +86,63 @@ export class MonitorsController {
         };
     }
 
+    /** Chart data: ~300 averaged buckets (with min and max) for 1 min / 15 min / 1 h, plus the window's stats. */
+    @Get(':deviceId/series')
+    async series(@Param('deviceId') deviceId: string, @Query('period') period: string) {
+        if (!DEVICE_ID.test(deviceId) || !isPeriod(period)) throw new BadRequestException('Invalid request');
+        const to = new Date();
+        const from = new Date(to.getTime() - PERIODS[period]);
+        const bucket = bucketMs(period);
+        const [points, stats] = await Promise.all([
+            this.db.pool.query(
+                `SELECT to_timestamp(floor(extract(epoch FROM ts)::double precision * 1000 / $4::double precision)
+                             * $4::double precision / 1000) AS t,
+                avg(spo2) AS spo2, min(spo2) AS spo2_min, max(spo2) AS spo2_max,
+                avg(temperature) AS temp, min(temperature) AS temp_min, max(temperature) AS temp_max
+           FROM measurements WHERE device_id = $1 AND ts >= $2 AND ts <= $3
+          GROUP BY 1 ORDER BY 1`,
+                [deviceId, from, to, bucket],
+            ),
+            this.db.pool.query(
+                `SELECT count(*) AS count,
+                min(spo2) AS spo2_min, max(spo2) AS spo2_max, avg(spo2) AS spo2_avg,
+                min(temperature) AS temp_min, max(temperature) AS temp_max, avg(temperature) AS temp_avg
+           FROM measurements WHERE device_id = $1 AND ts >= $2 AND ts <= $3`,
+                [deviceId, from, to],
+            ),
+        ]);
+        const n = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+        const s = stats.rows[0];
+        return {
+            from: from.toISOString(),
+            to: to.toISOString(),
+            bucketMs: bucket,
+            points: points.rows.map((r) => ({
+                t: (r.t as Date).toISOString(),
+                spo2: n(r.spo2), spo2Min: n(r.spo2_min), spo2Max: n(r.spo2_max),
+                temperature: n(r.temp), temperatureMin: n(r.temp_min), temperatureMax: n(r.temp_max),
+            })),
+            stats: {
+                count: Number(s.count),
+                spo2: { min: n(s.spo2_min), max: n(s.spo2_max), avg: n(s.spo2_avg) },
+                temperature: { min: n(s.temp_min), max: n(s.temp_max), avg: n(s.temp_avg) },
+            },
+        };
+    }
+
+    /** Commands sent to this monitor (or to all of them) in the period, newest first. */
+    @Get(':deviceId/events')
+    async events(@Param('deviceId') deviceId: string, @Query('period') period: string) {
+        if (!DEVICE_ID.test(deviceId) || !isPeriod(period)) throw new BadRequestException('Invalid request');
+        const { rows } = await this.db.pool.query(
+            `SELECT ts, kind, detail FROM device_events
+        WHERE (device_id = $1 OR device_id = 'all') AND ts >= $2
+        ORDER BY ts DESC LIMIT 200`,
+            [deviceId, new Date(Date.now() - PERIODS[period])],
+        );
+        return rows.map((r) => ({ ts: (r.ts as Date).toISOString(), kind: r.kind as string, detail: r.detail as unknown }));
+    }
+
     /** :deviceId is a monitor id or "all". The command is validated before it reaches the broker. */
     @Post(':deviceId/commands')
     @HttpCode(202)
@@ -93,6 +151,14 @@ export class MonitorsController {
         const command = parseCommand(body);
         await this.mqtt.publish(deviceId === 'all' ? topics.broadcastCommands : topics.commands(deviceId), command);
         const confirmed = await this.sim.waitUntil(deviceId, (m) => isApplied(command, m));
-        return { status: confirmed ? 'confirmed' : 'pending', deviceId, command };
+        const status = confirmed ? 'confirmed' : 'pending';
+        // The journal is best effort: a failed log never turns an applied command into an error.
+        await this.db.pool
+            .query(`INSERT INTO device_events (device_id, kind, detail) VALUES ($1, 'command', $2)`, [
+                deviceId,
+                JSON.stringify({ command, status }),
+            ])
+            .catch((err: Error) => this.logger.warn(`Cannot log command: ${err.message}`));
+        return { status, deviceId, command };
     }
 }
