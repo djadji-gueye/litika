@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { topics, type AlertMessage, type VitalsMessage } from '@starter/contracts';
 import mqtt, { type IPublishPacket, type MqttClient } from 'mqtt';
 import { BehaviorSubject } from 'rxjs';
@@ -45,6 +45,15 @@ export class MqttConsumer implements OnModuleInit, OnModuleDestroy {
         client.on('close', () => this.connected$.next(false));
         client.on('error', (err) => this.logger.error(`MQTT error: ${err.message}`));
         this.client = client;
+    }
+
+    publish(topic: string, payload: unknown): Promise<void> {
+        return new Promise((resolve, reject) => {
+            if (!this.client?.connected) return reject(new ServiceUnavailableException());
+            this.client.publish(topic, JSON.stringify(payload), { qos: 1 }, (err) =>
+                err ? reject(err) : resolve(),
+            );
+        });
     }
 
     private async handle(packet: IPublishPacket): Promise<void> {

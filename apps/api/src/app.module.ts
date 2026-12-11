@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { HealthModule } from './health/health.module.js';
 import { IngestionModule } from './ingestion/ingestion.module.js';
+import { RestModule } from './rest.module.js';
 
 /**
  * No database library is wired in on purpose: choose the ORM or driver you
@@ -11,6 +12,7 @@ import { IngestionModule } from './ingestion/ingestion.module.js';
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true, envFilePath: ['.env', '../../.env'] }),
     HealthModule,
+    RestModule,
     IngestionModule
   ],
 })
