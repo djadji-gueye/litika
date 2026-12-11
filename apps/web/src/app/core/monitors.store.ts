@@ -20,6 +20,8 @@ export class MonitorsStore {
     private source?: EventSource;
 
     readonly latest = signal<Readonly<Record<string, VitalsMessage>>>({});
+    /** Browser clock at the last live message of each monitor: freshness never depends on the simulator's clock. */
+    readonly seenAt = signal<Readonly<Record<string, number>>>({});
     readonly alarms = signal<readonly AlarmDto[]>([]); // active alarms, acknowledged or not
     readonly connection = signal<Connection>('connecting'); // browser <-> API
     readonly brokerUp = signal(true); // API <-> MQTT broker
@@ -79,6 +81,7 @@ export class MonitorsStore {
         es.addEventListener('vitals', (e) => {
             const m = json<VitalsMessage>(e);
             this.latest.update((cur) => ({ ...cur, [m.deviceId]: m }));
+            this.seenAt.update((cur) => ({ ...cur, [m.deviceId]: Date.now() }));
         });
         const onAlarmChange = () => void this.refreshAlarms().catch(() => this.failed.set(true));
         es.addEventListener('alert', onAlarmChange);

@@ -1,15 +1,71 @@
-<section class="status" [attr.data-state]="apiState()">
-  @switch (apiState()) {
-    @case ('loading') { <span>Connexion au serveur…</span> }
-    @case ('online') { <span>Serveur connecté</span> }
-    @case ('degraded') { <span>Service dégradé</span> }
-    @case ('offline') {
-      <span>Un incident est survenu, réessayez plus tard ou contactez le support.</span>
-    }
-  }
+@if (store.failed()) {
+<p class="error" role="alert">Un incident est survenu, réessayez plus tard ou contactez le support.</p>
+}
+
+<h2 class="title">Vue d'ensemble</h2>
+<p class="subtitle muted">Les patients en alarme sont affichés en premier.</p>
+
+@if (!store.loaded()) {
+<p class="empty">Chargement…</p>
+} @else if (views().length === 0) {
+<p class="empty">Aucune donnée reçue des moniteurs pour le moment.</p>
+} @else {
+<section class="kpis" aria-label="Indicateurs">
+  <div class="kpi"><span class="muted">Moniteurs actifs</span>
+    <strong>{{ kpis().running }} / {{ kpis().total }}</strong>
+    @if (kpis().running < kpis().total) { <small>{{ kpis().total - kpis().running }} arrêté(s)</small> }
+  </div>
+  <div class="kpi" [class.kpi--alarm]="kpis().critical > 0"><span class="muted">Alarmes actives</span>
+    <strong>{{ kpis().critical }}</strong>
+  </div>
+  <div class="kpi" [class.kpi--technical]="kpis().technical > 0"><span class="muted">Alertes techniques</span>
+    <strong>{{ kpis().technical }}</strong>
+  </div>
+  <div class="kpi"><span class="muted">Dernière donnée reçue</span>
+    <strong>{{ kpis().lastAgeMs === null ? '--' : age(kpis().lastAgeMs!) }}</strong>
+  </div>
 </section>
 
-<section class="monitors">
-  <h2>Moniteurs</h2>
-  <p class="empty">Aucun moniteur connecté pour le moment.</p>
+<section class="grid">
+  @for (v of views(); track v.deviceId) {
+  <article class="card" [attr.data-state]="v.state">
+    <header class="card__head">
+      <div>
+        <h3>{{ v.patientId }}</h3>
+        <p class="muted">{{ v.deviceId }}</p>
+      </div>
+      <span class="badge" [attr.data-state]="v.state">
+        @switch (v.state) {
+        @case ('alarm') { ⚠ Alarme }
+        @case ('technical') { 🔌 Capteur débranché }
+        @case ('stopped') { ⏸ Envoi arrêté }
+        @case ('offline') { ⟳ Données non à jour }
+        @default { ✓ Stable }
+        }
+      </span>
+    </header>
+
+    @for (a of v.alarms; track a.alertId) {
+    <p class="alarm-line" [attr.data-kind]="a.severity" role="alert">
+      <strong>{{ a.type === 'technical' ? 'Alarme technique' : 'Alarme critique' }}</strong>
+      · {{ label(a) }} · depuis {{ since(a.raisedAt) }}
+      @if (a.acknowledgedBy) { · Acquittée par {{ a.acknowledgedBy }} } @else { · Non acquittée }
+    </p>
+    }
+
+    <div class="vitals">
+      <div class="vital" [class.vital--alarm]="v.alarmParameters.includes('spo2')">
+        <span class="muted">SpO2</span>
+        <strong>{{ fmt(v.spo2, 0) }}<small> %</small></strong>
+      </div>
+      <div class="vital" [class.vital--alarm]="v.alarmParameters.includes('temperature')">
+        <span class="muted">Température</span>
+        <strong>{{ fmt(v.temperature, 1) }}<small> °C</small></strong>
+      </div>
+    </div>
+
+    <footer class="muted">Dernière donnée {{ age(v.lastDataAgeMs) }} · séquence {{ v.sequence }}</footer>
+  </article>
+  }
 </section>
+}

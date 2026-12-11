@@ -1,4 +1,6 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import {
+    BadRequestException, Body, Controller, Get, HttpCode, Logger, Param, Post, Query, ServiceUnavailableException,
+} from '@nestjs/common';
 import { topics } from '@starter/contracts';
 import { Type } from 'class-transformer';
 import { IsInt, IsISO8601, IsOptional, IsString, Max, Min } from 'class-validator';
@@ -6,6 +8,8 @@ import { AlarmsService } from '../alarms/alarms.service.js';
 import { DatabaseService } from '../database/database.service.js';
 import { MqttConsumer } from '../ingestion/mqtt-consumer.service.js';
 import { parseCommand } from './command.js';
+import { isApplied } from './command-applied.js';
+import { SimulatorService } from './simulator.service.js';
 import { LatestService } from './latest.service.js';
 
 class HistoryQuery {
@@ -24,7 +28,21 @@ export class MonitorsController {
         private readonly alarms: AlarmsService,
         private readonly db: DatabaseService,
         private readonly mqtt: MqttConsumer,
+        private readonly sim: SimulatorService,
     ) { }
+
+    private readonly logger = new Logger(MonitorsController.name);
+
+    /** Monitors' real configuration (thresholds, sending on/off): the proof a command was applied. */
+    @Get('state')
+    async state() {
+        try {
+            return await this.sim.state();
+        } catch (err) {
+            this.logger.warn(`Cannot read monitors state: ${(err as Error).message}`);
+            throw new ServiceUnavailableException();
+        }
+    }
 
     @Get()
     async list() {
@@ -74,6 +92,7 @@ export class MonitorsController {
         if (deviceId !== 'all' && !DEVICE_ID.test(deviceId)) throw new BadRequestException('Invalid device');
         const command = parseCommand(body);
         await this.mqtt.publish(deviceId === 'all' ? topics.broadcastCommands : topics.commands(deviceId), command);
-        return { status: 'sent', deviceId, command };
+        const confirmed = await this.sim.waitUntil(deviceId, (m) => isApplied(command, m));
+        return { status: confirmed ? 'confirmed' : 'pending', deviceId, command };
     }
 }

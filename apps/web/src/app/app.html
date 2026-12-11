@@ -1,6 +1,36 @@
 <header class="topbar">
   <h1>Surveillance des patients</h1>
+  <div class="topbar__right">
+    <span class="pill" [attr.data-state]="store.connection()">
+      @switch (store.connection()) {
+      @case ('live') { ● Live · connecté }
+      @case ('lost') { ✕ Hors ligne }
+      @default { ◌ Connexion… }
+      }
+    </span>
+    <app-sound-control />
+  </div>
 </header>
+
+<nav class="tabs" aria-label="Navigation principale">
+  <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Vue d'ensemble</a>
+  <a routerLink="/alarmes" routerLinkActive="active">
+    Alarmes et seuils
+    @if (alarmCount() > 0) { <span class="count" aria-label="{{ alarmCount() }} alarmes actives">{{ alarmCount()
+      }}</span> }
+  </a>
+</nav>
+
+@if (store.connection() === 'lost') {
+<p class="banner banner--error" role="alert">
+  ⚠ Connexion au serveur perdue, reconnexion en cours. Les valeurs affichées peuvent ne plus être à jour.
+</p>
+} @else if (!store.brokerUp()) {
+<p class="banner banner--warn" role="alert">
+  ⚠ Liaison avec les moniteurs interrompue. Les valeurs affichées peuvent ne plus être à jour.
+</p>
+}
+
 <main class="content">
   <router-outlet />
 </main>

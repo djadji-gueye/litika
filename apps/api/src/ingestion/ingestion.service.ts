@@ -64,6 +64,17 @@ export class IngestionService {
                 raised ? null : m.value,
             ],
         );
+        if (!raised) {
+            // The simulator allows one active alarm per (device, parameter, operator). A real "cleared"
+            // therefore also closes an older active twin, e.g. one created by reconciliation under another id.
+            await this.db.pool.query(
+                `UPDATE alarms SET cleared_at = $1
+                WHERE device_id = $2 AND parameter = $3 AND type = $4
+                  AND operator IS NOT DISTINCT FROM $5::text
+                  AND alert_id <> $6 AND cleared_at IS NULL AND raised_at <= $1`,
+                [m.timestamp, m.deviceId, m.parameter, m.type, m.operator ?? null, m.alertId],
+            );
+        }
         this.alerts$.next(m);
     }
 }

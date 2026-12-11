@@ -49,4 +49,12 @@ describe('IngestionService (real PostgreSQL)', () => {
         expect(rows[0].raised_at).not.toBeNull();
         expect(rows[0].cleared_at).not.toBeNull();
     });
+
+    it('a real "cleared" also closes an active twin created under another id', async () => {
+        const twin = randomUUID();
+        await service.saveAlert(alert('raised', twin, '2026-12-11T12:00:00.000Z'));
+        await service.saveAlert(alert('cleared', randomUUID(), '2026-12-11T12:10:00.000Z'));
+        const { rows } = await db.pool.query('SELECT cleared_at FROM alarms WHERE alert_id = $1', [twin]);
+        expect(rows[0].cleared_at).not.toBeNull();
+    });
 });

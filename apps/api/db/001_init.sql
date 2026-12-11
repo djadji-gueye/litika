@@ -38,3 +38,5 @@ CREATE TABLE IF NOT EXISTS alarm_acknowledgments (
   comment         text,
   acknowledged_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE alarms ADD COLUMN IF NOT EXISTS reconciled boolean NOT NULL DEFAULT false;
