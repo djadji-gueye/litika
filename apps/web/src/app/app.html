@@ -14,6 +14,7 @@
 
 <nav class="tabs" aria-label="Navigation principale">
   <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Vue d'ensemble</a>
+  <a [routerLink]="['/patient', detailTarget()]" routerLinkActive="active">Détail patient</a>
   <a routerLink="/alarmes" routerLinkActive="active">
     Alarmes et seuils
     @if (alarmCount() > 0) { <span class="count" aria-label="{{ alarmCount() }} alarmes actives">{{ alarmCount()

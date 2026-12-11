@@ -4,7 +4,7 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom, map } from 'rxjs';
 import { durationLabel } from '../../core/alarm-table';
 import { CommandsService, type SimState } from '../../core/commands.service';
@@ -112,6 +112,14 @@ interface ChartConf {
         <label><input type="checkbox" [checked]="follow()" (change)="follow.set(!follow())" /> Suivre en direct</label>
         <label><input type="checkbox" [checked]="showMarkers()" (change)="showMarkers.set(!showMarkers())" /> Marqueurs d'alarme</label>
         <label><input type="checkbox" [checked]="showZone()" (change)="showZone.set(!showZone())" /> Zone normale</label>
+        <label>
+          Patient :
+          <select (change)="go($event)">
+            @for (m of store.monitors(); track m.deviceId) {
+              <option [value]="m.deviceId" [selected]="m.deviceId === deviceId()">{{ m.patientId }} · {{ m.deviceId }}</option>
+            }
+          </select>
+        </label>
         <span class="muted hint">Survolez une courbe pour lire une valeur précise</span>
       </div>
 
@@ -288,6 +296,7 @@ interface ChartConf {
 export class PatientPage {
   private readonly http = inject(HttpClient);
   private readonly commands = inject(CommandsService);
+  private readonly router = inject(Router);
   protected readonly store = inject(MonitorsStore);
 
   protected readonly deviceId = toSignal(
@@ -390,6 +399,12 @@ export class PatientPage {
   });
 
   constructor() {
+    // Remember the patient: the "Détail patient" tab in the navigation comes back to it.
+    effect(() => {
+      const id = this.deviceId();
+      if (id) untracked(() => this.store.selectedDevice.set(id));
+    });
+
     const tick = setInterval(() => this.now.set(Date.now()), 1000);
     inject(DestroyRef).onDestroy(() => clearInterval(tick));
 
@@ -546,6 +561,10 @@ export class PatientPage {
       this.busy.set(false);
       await Promise.all([this.loadSim(id), this.loadAux(id)]);
     }
+  }
+
+  protected go(e: Event): void {
+    void this.router.navigate(['/patient', (e.target as HTMLSelectElement).value]);
   }
 
   protected onAcked(): void {

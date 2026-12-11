@@ -26,6 +26,8 @@ export class MonitorsStore {
     readonly connection = signal<Connection>('connecting'); // browser <-> API
     readonly brokerUp = signal(true); // API <-> MQTT broker
     readonly loaded = signal(false);
+    /** Last patient opened on the detail screen: the "Détail patient" tab goes back to it. */
+    readonly selectedDevice = signal<string | null>(null);
     readonly failed = signal(false);
 
     readonly monitors = computed(() =>
