@@ -14,7 +14,7 @@ export interface SimState {
 @Injectable()
 export class SimulatorService {
     private readonly logger = new Logger(SimulatorService.name);
-    private readonly url = process.env.SIMULATOR_URL ?? 'http://localhost:8080';
+    private readonly url = process.env.SIMULATOR_HTTP_URL ?? process.env.SIMULATOR_URL ?? 'http://localhost:8080';
 
     async state(): Promise<SimState[]> {
         const res = await fetch(`${this.url}/monitors`, { signal: AbortSignal.timeout(3000) });

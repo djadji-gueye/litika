@@ -149,7 +149,12 @@ export function buildJournal(
   }
   for (const e of events) {
     const ts = Date.parse(e.ts);
-    if (e.kind !== 'command' || ts < from) continue;
+    if (ts < from) continue;
+    if (e.kind === 'gap') {
+      out.push({ ts, icon: '⚠', ...gapText(e.detail) });
+      continue;
+    }
+    if (e.kind !== 'command') continue;
     const { text, sub } = commandText(e.detail);
     out.push({ ts, icon: '➤', text, sub });
   }
@@ -182,4 +187,19 @@ export function timelineSegments(alarms: readonly AlarmDto[], from: number, to: 
     });
   }
   return out;
+}
+
+const spaced = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+
+/** "Missing data" entry: the range of sequence numbers that never arrived. */
+export function gapText(detail: unknown): { text: string; sub: string } {
+  const d = (detail ?? {}) as { fromSequence?: number; toSequence?: number; missing?: number };
+  const from = d.fromSequence ?? 0;
+  const to = d.toSequence ?? 0;
+  const missing = d.missing ?? Math.max(0, to - from + 1);
+  const s = missing > 1 ? 's' : '';
+  return {
+    text: `Données manquantes : séquences ${spaced(from)} → ${spaced(to)}`,
+    sub: `${missing} message${s} non reçu${s}`,
+  };
 }

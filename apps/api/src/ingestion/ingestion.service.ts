@@ -1,3 +1,4 @@
+import { recordGap } from './gaps.js';
 import { Injectable } from '@nestjs/common';
 import type { AlertMessage, VitalsMessage } from '@starter/contracts';
 import { Subject } from 'rxjs';
@@ -8,11 +9,13 @@ export class IngestionService {
     /** Emitted only AFTER the commit: the UI never sees data that is not stored. */
     readonly vitals$ = new Subject<VitalsMessage>();
     readonly alerts$ = new Subject<AlertMessage>();
+    private readonly lastSeq = new Map<string, number>(); // last stored sequence per monitor
 
     constructor(private readonly db: DatabaseService) { }
 
     /** Returns true if the row was inserted, false if it was a duplicate. */
     async saveVitals(m: VitalsMessage): Promise<boolean> {
+        await recordGap(this.db, this.lastSeq, m);
         const res = await this.db.pool.query(
             `INSERT INTO measurements (device_id, patient_id, sequence, ts, scenario, spo2, temperature)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -28,6 +31,7 @@ export class IngestionService {
             ],
         );
         const inserted = res.rowCount === 1;
+        if (inserted) this.lastSeq.set(m.deviceId, m.sequence);
         if (inserted) this.vitals$.next(m);
         return inserted;
     }

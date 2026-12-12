@@ -19,7 +19,7 @@ const unit = (p: string) => (p === 'spo2' ? '%' : '°C');
 @Injectable()
 export class ReconcileService implements OnModuleInit, OnModuleDestroy {
     private readonly logger = new Logger(ReconcileService.name);
-    private readonly url = process.env.SIMULATOR_URL ?? 'http://localhost:8080';
+    private readonly url = process.env.SIMULATOR_HTTP_URL ?? process.env.SIMULATOR_URL ?? 'http://localhost:8080';
     private timer?: NodeJS.Timeout;
     private sub?: Subscription;
     private running = false;

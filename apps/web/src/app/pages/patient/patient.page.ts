@@ -405,6 +405,13 @@ export class PatientPage {
       if (id) untracked(() => this.store.selectedDevice.set(id));
     });
 
+    // Gaps are logged by the API without any alarm event: refresh the journal regularly.
+    const auxTimer = setInterval(() => {
+      const id = this.deviceId();
+      if (id) void this.loadAux(id);
+    }, 10_000);
+    inject(DestroyRef).onDestroy(() => clearInterval(auxTimer));
+
     const tick = setInterval(() => this.now.set(Date.now()), 1000);
     inject(DestroyRef).onDestroy(() => clearInterval(tick));
 

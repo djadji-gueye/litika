@@ -49,3 +49,5 @@ CREATE TABLE IF NOT EXISTS device_events (
   detail    jsonb       NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS device_events_device_ts_idx ON device_events (device_id, ts DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS device_events_gap_uniq ON device_events (device_id, ts) WHERE kind = 'gap';
