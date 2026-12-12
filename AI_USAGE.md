@@ -59,6 +59,13 @@
    could not place. I applied each one myself from the repository root and relied on the test suites and manual
    checks to validate it.
 
+9. **A detector that reported holes that were not there.** The first version of the missing-message detection
+   compared each message with the previous one in arrival order. My interruption test returned 0 holes in the
+   stored sequence numbers, yet the platform had recorded 20 "missing data" events. Reading the ranges together
+   showed that after a restart the broker delivered a live message before the backlog, so arrival order is not
+   sequence order. I rejected that approach: detection now scans the stored rows ordered by time, with a 30 s
+   grace period, and a test reproduces the out-of-order delivery. The false events were removed from my database.
+ss
 
 ## How I checked generated code
 

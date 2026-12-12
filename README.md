@@ -44,7 +44,7 @@ Errors shown to the user are generic; the technical cause goes to the logs.
 ```mermaid
 flowchart LR
   SIM["Simulator<br/>5 monitors, 5 msg/s each"] -- "MQTT QoS 1<br/>vitals, alerts" --> CONS["MqttConsumer<br/>persistent session, manual ACK"]
-  CONS --> ING["IngestionService<br/>idempotent writes + gap detection"]
+  CONS --> ING["IngestionService<br/>idempotent writes"]
   ING --> PG[("PostgreSQL")]
   ING -- "after commit" --> SSE["SSE /api/stream"]
   SSE --> WEB["Angular app"]
@@ -53,6 +53,7 @@ flowchart LR
   API -- "commands" --> SIM
   REC["ReconcileService"] -- "GET /monitors every 10 s" --> SIM
   REC --> PG
+  GAP["GapScanService<br/>holes in stored sequences"] --> PG
 ```
 
 ### No data loss: how
@@ -70,22 +71,35 @@ flowchart LR
 4. **Database slow or down.** The write is retried with exponential backoff (500 ms up to 15 s) and the message
    is not acknowledged meanwhile. The MQTT client reconnects by itself.
 5. **Realtime is pushed after the commit**: the UI never shows data that is not stored.
-6. **Missing messages are detected, not hidden.** Each monitor numbers its messages. When `sequence` jumps, a
-   `gap` event (`fromSequence`, `toSequence`, `missing`) is recorded and shown in the patient journal
-   ("Données manquantes : séquences 1 090 → 1 099"). The baseline survives an API restart because the first
-   message after a start is compared with the last stored one. The event is written before the measurement, and
-   a unique index makes a replay a no-op.
+6. **Missing messages are detected, not hidden.** Each monitor numbers its messages. `GapScanService` scans the
+   **stored** rows every 10 s, ordered by time, and records a `gap` event (`fromSequence`, `toSequence`, `missing`)
+   for every hole; it shows in the patient journal ("Données manquantes : séquences 1 090 → 1 099"). It does not
+   watch the order of arrival, because that order is not reliable: in the interruption test below, after the
+   restart the broker delivered a live message *before* the backlog queued during the outage. A detector based
+   on arrival order (the first version) reported holes that were filled a second later. The scan reports a hole
+   only once the message revealing it is older than 30 s, which leaves time for late redeliveries, and a unique
+   index makes every scan idempotent. A sequence that goes back (simulator restart) is not a hole.
 7. **Alarms started while the API was down.** MQTT messages are not retained, so a "raised" can be missed.
    `ReconcileService` compares our active alarms with the simulator's state (`GET :8080/monitors`) at every
    broker connection and every 10 s: it creates the alarms we never heard about (flagged `reconciled`, with an
    approximate start time) and closes alarms whose "cleared" was lost, so none stays stuck and sounding forever.
 
-**Limit, stated plainly.** If the simulator publishes while no client is subscribed (or its broker does not keep
-our session), those messages never reach the database: no client-side design can recover them. The platform
-detects and reports them (point 6) but cannot restore the values.
+### Interruption test (measured)
 
-> TODO(before submitting): paste here the result of the interruption test (stop the API 15 s, restart it,
-> then run the `lag()` query from the section "Verify" below) and say whether a gap was reported.
+The API was stopped and restarted twice while the simulator kept publishing. The outages, read from the sequence
+numbers, lasted about 95 s and about 23 s (474 and 115 messages per monitor). Afterwards, the continuity query
+of the section "Verify the no-loss behaviour yourself" (a `lag()` over the stored sequence numbers) returned
+**0 rows for all 5 monitors**: the broker had queued the messages for the persistent session, the API received
+them after reconnecting, and they were stored. Nothing was lost.
+
+What this does **not** prove, stated plainly:
+
+- It is one run, on one machine, with outages of a few minutes at most.
+- If the broker itself restarts, or if a monitor publishes while no session exists, those messages never reach
+  the database: no client-side design can recover them. The platform reports the resulting holes (point 6),
+  but cannot restore the values.
+- A simulator restart resets `sequence` to 1, so messages lost across that restart cannot be seen through the
+  sequence numbers. A timestamp-based check would be needed.
 
 ### Data model
 
@@ -152,8 +166,9 @@ The answer is `confirmed` or `pending`; the UI shows "En attente" until the stat
 
 - **Ingestion (real PostgreSQL)**: a message received twice is stored once; a sequence reused after a simulator
   restart is kept; `raised` / `cleared` merge in any order; a real "cleared" closes a reconciled twin;
-  gaps are recorded once, across an API restart, and not reported when the sequence goes back.
-- **Pure logic**: command validation, "command applied" check, alarm reconciliation diff, gap detection.
+  holes in the stored sequence are reported once, not while a late redelivery can still fill them, and not when
+  the sequence goes back.
+- **Pure logic**: command validation, "command applied" check, alarm reconciliation diff.
 - **Alarm sound**: priority, mute for 2 minutes, a new alarm cancelling the mute, locked / silent states.
 - **Front logic**: monitor states and ordering, alarm table filters and CSV, chart maths, thresholds diff,
   time out of range, event journal, alarm timeline.
@@ -164,7 +179,7 @@ is tested, the playback is checked by hand).
 ## Verify the no-loss behaviour yourself
 
 ```bash
-# 1. Continuity per monitor: rows == max - min + 1 when nothing is missing
+# 1. Rows per monitor (the sequence restarts at 1 when the simulator restarts, so count != max - min + 1 over a long history)
 docker compose exec db psql -U starter -d starter -c \
  "select device_id, count(*), min(sequence), max(sequence) from measurements group by 1 order by 1"
 
